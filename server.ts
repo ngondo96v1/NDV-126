@@ -280,6 +280,7 @@ async function startServer() {
 
   app.post("/api/register", (req, res) => {
     try {
+      console.log("Nhận yêu cầu đăng ký mới cho số:", req.body.phone);
       const data = readData();
       const newUser = req.body;
       
@@ -334,6 +335,12 @@ async function startServer() {
 
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Server running on http://localhost:${PORT}`);
+  });
+
+  // Global error handler
+  app.use((err: any, req: any, res: any, next: any) => {
+    console.error("Lỗi Server chưa xử lý:", err);
+    res.status(500).send("Internal Server Error");
   });
 }
 

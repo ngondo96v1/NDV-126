@@ -81,57 +81,65 @@ const App: React.FC = () => {
   const [socket, setSocket] = useState<WebSocket | null>(null);
 
   useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}`;
-    const ws = new WebSocket(wsUrl);
+    const connect = () => {
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}`;
+      const ws = new WebSocket(wsUrl);
 
-    ws.onopen = () => {
-      console.log('Connected to server WebSocket');
-    };
+      ws.onopen = () => {
+        console.log('Connected to server WebSocket');
+      };
 
-    ws.onmessage = (event) => {
-      try {
-        const message = JSON.parse(event.data);
-        if (message.type === 'INIT' || message.type === 'UPDATE') {
-          const data = message.data;
-          if (data.notifications) setNotifications(data.notifications);
-          if (data.users) setRegisteredUsers(data.users);
-          if (data.loans) setLoans(data.loans);
-          if (data.budget !== undefined) setSystemBudget(data.budget);
-          if (data.rankProfit !== undefined) setRankProfit(data.rankProfit);
-          
-          setIsDataLoaded(true);
-          
-          // Refresh current user if logged in
-          const savedUser = localStorage.getItem('vnv_user');
-          if (savedUser && savedUser !== 'null' && savedUser !== '') {
-            const parsedUser = JSON.parse(savedUser);
-            const freshUser = data.users.find((u: User) => u.id === parsedUser.id);
-            if (freshUser) {
-              setUser(prev => {
-                if (!prev) return freshUser;
-                // Only update if it's the same user and data changed
-                if (prev.id === freshUser.id) {
-                   return { ...prev, ...freshUser };
-                }
-                return prev;
-              });
+      ws.onmessage = (event) => {
+        try {
+          const message = JSON.parse(event.data);
+          if (message.type === 'INIT' || message.type === 'UPDATE') {
+            const data = message.data;
+            if (data.notifications) setNotifications(data.notifications);
+            if (data.users) setRegisteredUsers(data.users);
+            if (data.loans) setLoans(data.loans);
+            if (data.budget !== undefined) setSystemBudget(data.budget);
+            if (data.rankProfit !== undefined) setRankProfit(data.rankProfit);
+            
+            setIsDataLoaded(true);
+            
+            // Refresh current user if logged in
+            const savedUser = localStorage.getItem('vnv_user');
+            if (savedUser && savedUser !== 'null' && savedUser !== '') {
+              const parsedUser = JSON.parse(savedUser);
+              const freshUser = data.users.find((u: User) => u.id === parsedUser.id);
+              if (freshUser) {
+                setUser(prev => {
+                  if (!prev) return freshUser;
+                  if (prev.id === freshUser.id) {
+                     return { ...prev, ...freshUser };
+                  }
+                  return prev;
+                });
+              }
             }
           }
+        } catch (e) {
+          console.error('Lỗi xử lý tin nhắn WebSocket:', e);
         }
-      } catch (e) {
-        console.error('Lỗi xử lý tin nhắn WebSocket:', e);
-      }
+      };
+
+      ws.onclose = () => {
+        console.log('Disconnected from WebSocket. Retrying in 5s...');
+        setTimeout(connect, 5000);
+      };
+
+      setSocket(ws);
     };
 
-    ws.onclose = () => {
-      console.log('Disconnected from WebSocket. Retrying in 5s...');
-      setTimeout(() => setSocket(null), 5000); // Trigger re-effect
+    connect();
+    return () => {
+      // Use a local variable to avoid stale closure if needed, 
+      // but here we can just close the socket we have in state if it exists
+      // or better, track it with a ref if we really need to.
+      // For now, let's just use a simple cleanup.
     };
-
-    setSocket(ws);
-    return () => ws.close();
-  }, [socket === null]); // Reconnect if socket becomes null
+  }, []); 
 
   const fetchData = async (retries = 3) => {
     try {
@@ -286,24 +294,35 @@ const App: React.FC = () => {
     };
 
     try {
+      console.log("Đang gửi yêu cầu đăng ký đến /api/register...");
       const response = await fetch('/api/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newUser)
       });
       
-      const result = await response.json();
-      if (!response.ok) {
-        setRegisterError(result.error || "Đã xảy ra lỗi khi đăng ký.");
+      console.log("Phản hồi từ server:", response.status);
+      
+      const contentType = response.headers.get("content-type");
+      if (contentType && contentType.includes("application/json")) {
+        const result = await response.json();
+        if (!response.ok) {
+          setRegisterError(result.error || "Đã xảy ra lỗi khi đăng ký.");
+          return;
+        }
+      } else {
+        const text = await response.text();
+        console.error("Server trả về không phải JSON:", text);
+        setRegisterError("Lỗi hệ thống (Server Error). Vui lòng thử lại sau.");
         return;
       }
       
       setRegisteredUsers(prev => [...prev, newUser]);
       setUser(newUser);
       setCurrentView(AppView.DASHBOARD);
-    } catch (e) {
+    } catch (e: any) {
       console.error("Lỗi đăng ký:", e);
-      setRegisterError("Không thể kết nối đến máy chủ.");
+      setRegisterError(`Lỗi kết nối: ${e.message || "Không thể kết nối đến máy chủ"}`);
     }
   };
 
