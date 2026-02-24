@@ -317,7 +317,11 @@ const App: React.FC = () => {
         return;
       }
       
-      setRegisteredUsers(prev => [...prev, newUser]);
+      setRegisteredUsers(prev => {
+        const exists = prev.find(u => u.id === newUser.id);
+        if (exists) return prev;
+        return [...prev, newUser];
+      });
       setUser(newUser);
       setCurrentView(AppView.DASHBOARD);
     } catch (e: any) {
